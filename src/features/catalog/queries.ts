@@ -7,7 +7,11 @@ import {
   filterAndSortProducts,
 } from "./filter";
 import { DEMO_CATEGORIES, DEMO_PRODUCTS, DEMO_VARIANTS } from "./mock-data";
-import type { CatalogFilterParams, CatalogResult } from "./types";
+import type {
+  CatalogFilterParams,
+  CatalogProduct,
+  CatalogResult,
+} from "./types";
 
 export async function getCatalogData(
   params: CatalogFilterParams = {}
@@ -57,4 +61,13 @@ export async function getCatalogData(
     availableSizes,
     isDemoData,
   };
+}
+
+export async function getProductBySlug(slug: string): Promise<{
+  product: CatalogProduct | null;
+  isDemoData: boolean;
+}> {
+  const { products, isDemoData } = await getCatalogData();
+  const product = products.find((p) => p.slug === slug) ?? null;
+  return { product, isDemoData };
 }
