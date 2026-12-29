@@ -11,7 +11,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { ProductSvgMockup } from "@/components/product/ProductSvgMockup";
+import { syncCartItemMutation } from "@/features/cart/sync";
 import { formatRupiah } from "@/lib/format";
+import { useCartStore } from "@/stores/cart-store";
 import type { ProductVariantRow } from "@/types";
 import type { CatalogProduct } from "../types";
 
@@ -88,9 +90,30 @@ export function ProductDetailView({
 
   const handleQuickAddToCart = () => {
     if (!selectedVariant || isOutOfStock) return;
-    setAddedNotice(
-      `${quantity}x ${product.name} (${selectedVariant.color_name}, ${selectedVariant.size}) siap ditambahkan — keranjang penuh aktif di Fase 6.`
-    );
+    const added = useCartStore.getState().addItem({
+      productId: product.id,
+      productSlug: product.slug,
+      productName: product.name,
+      categorySlug: product.category.slug,
+      variantId: selectedVariant.id,
+      sku: selectedVariant.sku,
+      colorName: selectedVariant.color_name,
+      colorHex: selectedVariant.color_hex,
+      size: selectedVariant.size,
+      unitPrice,
+      maxStock: selectedVariant.stock,
+      quantity,
+    });
+    if (added) {
+      void syncCartItemMutation(
+        added.variantId,
+        added.designId,
+        added.quantity
+      );
+      setAddedNotice(
+        `${quantity}x ${product.name} (${selectedVariant.color_name}, ${selectedVariant.size}) ditambahkan ke keranjang.`
+      );
+    }
   };
 
   return (
@@ -363,10 +386,18 @@ export function ProductDetailView({
           {addedNotice ? (
             <div
               role="status"
-              className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+              className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
             >
-              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {addedNotice}
+              <span className="flex items-center gap-2">
+                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {addedNotice}
+              </span>
+              <Link
+                href="/keranjang"
+                className="font-semibold underline underline-offset-2 hover:text-emerald-950"
+              >
+                Lihat Keranjang
+              </Link>
             </div>
           ) : null}
         </div>

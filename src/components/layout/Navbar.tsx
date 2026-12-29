@@ -2,6 +2,8 @@ import Link from "next/link";
 import { LogOut, ShieldCheck, User } from "lucide-react";
 import { logoutAction } from "@/features/auth/actions";
 import { getCurrentSession } from "@/features/auth/server";
+import { CartNavButton } from "@/features/cart/components/CartNavButton";
+import { CartSyncProvider } from "@/features/cart/components/CartSyncProvider";
 
 export async function Navbar() {
   const session = await getCurrentSession();
@@ -25,6 +27,8 @@ export async function Navbar() {
         </div>
 
         <nav aria-label="Navigasi utama" className="flex items-center gap-4">
+          <CartSyncProvider isAuthenticated={Boolean(session)} />
+          <CartNavButton />
           {session ? (
             <>
               {session.profile.role === "admin" ? (
