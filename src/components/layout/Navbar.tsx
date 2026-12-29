@@ -9,12 +9,20 @@ export async function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <Link
-          href="/"
-          className="text-lg font-bold tracking-tight text-zinc-900"
-        >
-          Kreasin
-        </Link>
+        <div className="flex items-center gap-6">
+          <Link
+            href="/"
+            className="text-lg font-bold tracking-tight text-zinc-900"
+          >
+            Kreasin
+          </Link>
+          <Link
+            href="/katalog"
+            className="text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
+          >
+            Katalog
+          </Link>
+        </div>
 
         <nav aria-label="Navigasi utama" className="flex items-center gap-4">
           {session ? (
