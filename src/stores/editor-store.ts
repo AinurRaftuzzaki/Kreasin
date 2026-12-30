@@ -4,8 +4,11 @@ import {
   type DesignDocumentLayers,
   type DesignLayer,
   type DesignSide,
+  type ImageLayer,
   type TextLayer,
 } from "@/features/editor/types";
+
+const MAX_HISTORY = 40;
 
 interface EditorInitPayload {
   productId: string;
@@ -16,6 +19,13 @@ interface EditorInitPayload {
   colorName: string;
   colorHex: string;
   layers?: DesignDocumentLayers;
+}
+
+interface AddImagePayload {
+  src: string;
+  width: number;
+  height: number;
+  name?: string;
 }
 
 interface EditorState {
@@ -29,6 +39,8 @@ interface EditorState {
   activeSide: DesignSide;
   layers: DesignDocumentLayers;
   selectedLayerId: string | null;
+  past: DesignDocumentLayers[];
+  future: DesignDocumentLayers[];
 
   initEditor: (payload: EditorInitPayload) => void;
   setVariant: (variant: {
@@ -39,8 +51,15 @@ interface EditorState {
   setActiveSide: (side: DesignSide) => void;
   selectLayer: (id: string | null) => void;
   addTextLayer: (partial?: Partial<Omit<TextLayer, "id" | "type">>) => string;
+  addImageLayer: (payload: AddImagePayload) => string;
   updateLayer: (id: string, patch: Partial<DesignLayer>) => void;
   deleteLayer: (id: string) => void;
+  moveLayerUp: (id: string) => void;
+  moveLayerDown: (id: string) => void;
+  toggleLayerVisibility: (id: string) => void;
+  toggleLayerLock: (id: string) => void;
+  undo: () => void;
+  redo: () => void;
 }
 
 function createLayerId(): string {
@@ -48,6 +67,23 @@ function createLayerId(): string {
     return crypto.randomUUID();
   }
   return `layer-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function cloneLayers(doc: DesignDocumentLayers): DesignDocumentLayers {
+  return {
+    front: doc.front.map((l) => ({ ...l })),
+    back: doc.back.map((l) => ({ ...l })),
+  };
+}
+
+function pushPast(
+  past: DesignDocumentLayers[],
+  current: DesignDocumentLayers
+): DesignDocumentLayers[] {
+  const next = [...past, cloneLayers(current)];
+  return next.length > MAX_HISTORY
+    ? next.slice(next.length - MAX_HISTORY)
+    : next;
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
@@ -61,6 +97,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeSide: "front",
   layers: { front: [], back: [] },
   selectedLayerId: null,
+  past: [],
+  future: [],
 
   initEditor: (payload) =>
     set({
@@ -74,6 +112,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeSide: "front",
       layers: payload.layers ?? { front: [], back: [] },
       selectedLayerId: null,
+      past: [],
+      future: [],
     }),
 
   setVariant: (variant) =>
@@ -93,10 +133,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addTextLayer: (partial) => {
     const id = createLayerId();
-    const { activeSide, layers } = get();
+    const { activeSide, layers, past, colorHex } = get();
     const sideLayers = layers[activeSide];
     const defaultColor =
-      get().colorHex.toLowerCase() === "#18181b" ? "#ffffff" : "#18181b";
+      colorHex.toLowerCase() === "#18181b" ? "#ffffff" : "#18181b";
 
     const newLayer: TextLayer = {
       id,
@@ -117,6 +157,43 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     set({
+      past: pushPast(past, layers),
+      future: [],
+      layers: {
+        ...layers,
+        [activeSide]: [...sideLayers, newLayer],
+      },
+      selectedLayerId: id,
+    });
+
+    return id;
+  },
+
+  addImageLayer: (payload) => {
+    const id = createLayerId();
+    const { activeSide, layers, past } = get();
+    const sideLayers = layers[activeSide];
+
+    const newLayer: ImageLayer = {
+      id,
+      type: "image",
+      name: payload.name ?? `Gambar ${sideLayers.length + 1}`,
+      src: payload.src,
+      width: payload.width,
+      height: payload.height,
+      x: Math.round((EDITOR_CANVAS_SIZE - payload.width) / 2),
+      y: Math.round((EDITOR_CANVAS_SIZE - payload.height) / 2),
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      opacity: 1,
+      visible: true,
+      locked: false,
+    };
+
+    set({
+      past: pushPast(past, layers),
+      future: [],
       layers: {
         ...layers,
         [activeSide]: [...sideLayers, newLayer],
@@ -128,8 +205,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateLayer: (id, patch) => {
-    const { activeSide, layers } = get();
+    const { activeSide, layers, past } = get();
     set({
+      past: pushPast(past, layers),
+      future: [],
       layers: {
         ...layers,
         [activeSide]: layers[activeSide].map((layer) =>
@@ -140,13 +219,113 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   deleteLayer: (id) => {
-    const { activeSide, layers, selectedLayerId } = get();
+    const { activeSide, layers, past, selectedLayerId } = get();
     set({
+      past: pushPast(past, layers),
+      future: [],
       layers: {
         ...layers,
         [activeSide]: layers[activeSide].filter((layer) => layer.id !== id),
       },
       selectedLayerId: selectedLayerId === id ? null : selectedLayerId,
+    });
+  },
+
+  moveLayerUp: (id) => {
+    const { activeSide, layers, past } = get();
+    const list = [...layers[activeSide]];
+    const idx = list.findIndex((l) => l.id === id);
+    if (idx === -1 || idx >= list.length - 1) return;
+
+    const current = list[idx];
+    const above = list[idx + 1];
+    if (!current || !above) return;
+
+    list[idx] = above;
+    list[idx + 1] = current;
+
+    set({
+      past: pushPast(past, layers),
+      future: [],
+      layers: { ...layers, [activeSide]: list },
+    });
+  },
+
+  moveLayerDown: (id) => {
+    const { activeSide, layers, past } = get();
+    const list = [...layers[activeSide]];
+    const idx = list.findIndex((l) => l.id === id);
+    if (idx <= 0) return;
+
+    const current = list[idx];
+    const below = list[idx - 1];
+    if (!current || !below) return;
+
+    list[idx] = below;
+    list[idx - 1] = current;
+
+    set({
+      past: pushPast(past, layers),
+      future: [],
+      layers: { ...layers, [activeSide]: list },
+    });
+  },
+
+  toggleLayerVisibility: (id) => {
+    const { activeSide, layers, past } = get();
+    set({
+      past: pushPast(past, layers),
+      future: [],
+      layers: {
+        ...layers,
+        [activeSide]: layers[activeSide].map((layer) =>
+          layer.id === id ? { ...layer, visible: !layer.visible } : layer
+        ),
+      },
+    });
+  },
+
+  toggleLayerLock: (id) => {
+    const { activeSide, layers, past } = get();
+    set({
+      past: pushPast(past, layers),
+      future: [],
+      layers: {
+        ...layers,
+        [activeSide]: layers[activeSide].map((layer) =>
+          layer.id === id ? { ...layer, locked: !layer.locked } : layer
+        ),
+      },
+    });
+  },
+
+  undo: () => {
+    const { past, future, layers } = get();
+    if (past.length === 0) return;
+
+    const previous = past[past.length - 1];
+    if (!previous) return;
+
+    set({
+      past: past.slice(0, -1),
+      future: [cloneLayers(layers), ...future],
+      layers: cloneLayers(previous),
+      selectedLayerId: null,
+    });
+  },
+
+  redo: () => {
+    const { past, future, layers } = get();
+    if (future.length === 0) return;
+
+    const next = future[0];
+    if (!next) return;
+
+    set({
+      past: pushPast(past, layers),
+      future: future.slice(1),
+      layers: cloneLayers(next),
+      selectedLayerId: null,
     });
   },
 }));

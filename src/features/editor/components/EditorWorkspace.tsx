@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, Type } from "lucide-react";
+import { ArrowLeft, ImagePlus, Redo2, Type, Undo2 } from "lucide-react";
 import type { CatalogProduct } from "@/features/catalog/types";
+import {
+  loadImageDimensions,
+  readFileAsDataUrl,
+  validateImageFile,
+} from "@/features/editor/upload";
 import { useEditorStore } from "@/stores/editor-store";
+import { LayersPanel } from "./LayersPanel";
 import { TextInspector } from "./TextInspector";
 
 const EditorCanvas = dynamic(
@@ -27,10 +33,18 @@ export function EditorWorkspace({
   product,
   initialVariantId,
 }: EditorWorkspaceProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
   const activeSide = useEditorStore((s) => s.activeSide);
   const setActiveSide = useEditorStore((s) => s.setActiveSide);
   const addTextLayer = useEditorStore((s) => s.addTextLayer);
+  const addImageLayer = useEditorStore((s) => s.addImageLayer);
   const initEditor = useEditorStore((s) => s.initEditor);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
+  const canUndo = useEditorStore((s) => s.past.length > 0);
+  const canRedo = useEditorStore((s) => s.future.length > 0);
 
   const initialVariant =
     product.variants.find((v) => v.id === initialVariantId) ??
@@ -49,6 +63,61 @@ export function EditorWorkspace({
       colorHex: initialVariant.color_hex,
     });
   }, [initEditor, product, initialVariant]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          useEditorStore.getState().redo();
+        } else {
+          useEditorStore.getState().undo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        useEditorStore.getState().redo();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadError(null);
+    const validation = validateImageFile(file);
+    if (!validation.ok) {
+      setUploadError(validation.error);
+      return;
+    }
+
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const { width, height } = await loadImageDimensions(dataUrl);
+      addImageLayer({
+        src: dataUrl,
+        width,
+        height,
+        name: file.name.replace(/\.[^/.]+$/, "").slice(0, 24) || "Gambar",
+      });
+    } catch {
+      setUploadError("Gagal memproses file gambar. Silakan coba lagi.");
+    }
+  };
 
   const printArea =
     activeSide === "front"
@@ -78,7 +147,32 @@ export function EditorWorkspace({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Undo / Redo */}
+          <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-1">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Urungkan (Undo)"
+              title="Undo (Ctrl+Z)"
+              className="rounded-lg p-1.5 text-zinc-700 transition hover:bg-white disabled:opacity-35"
+            >
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Ulangi (Redo)"
+              title="Redo (Ctrl+Y)"
+              className="rounded-lg p-1.5 text-zinc-700 transition hover:bg-white disabled:opacity-35"
+            >
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Sisi Depan / Belakang */}
           <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-1">
             <button
               type="button"
@@ -106,6 +200,23 @@ export function EditorWorkspace({
             </button>
           </div>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={handleFileChange}
+            className="hidden"
+            aria-label="Unggah file gambar"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-50"
+          >
+            <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            Unggah Gambar
+          </button>
+
           <button
             type="button"
             onClick={() => addTextLayer()}
@@ -117,17 +228,27 @@ export function EditorWorkspace({
         </div>
       </div>
 
-      {/* Area Kerja: Canvas + Inspector */}
+      {uploadError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          {uploadError}
+        </div>
+      ) : null}
+
+      {/* Area Kerja: Canvas + Lapisan & Inspector */}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <EditorCanvas printArea={printArea} />
           <p className="mt-3 text-center text-xs text-zinc-500">
             Klik objek untuk menggeser, mengubah ukuran, atau memutar di dalam
-            area garis putus-putus.
+            area garis putus-putus. Format gambar: PNG, JPG, WebP (maks. 5 MB).
           </p>
         </div>
 
         <aside className="space-y-4 lg:col-span-4">
+          <LayersPanel />
           <TextInspector />
         </aside>
       </div>

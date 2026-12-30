@@ -60,4 +60,50 @@ describe("useEditorStore", () => {
     expect(state.layers.front).toHaveLength(1);
     expect(state.layers.back).toHaveLength(1);
   });
+
+  it("menambahkan gambar, mengatur urutan lapisan, visibility, lock, serta undo/redo", () => {
+    const textId = useEditorStore.getState().addTextLayer({ text: "Teks 1" });
+    const imgId = useEditorStore.getState().addImageLayer({
+      src: "data:image/png;base64,AAA",
+      width: 120,
+      height: 120,
+      name: "Logo",
+    });
+
+    // Awalnya: [textId, imgId]
+    expect(useEditorStore.getState().layers.front.map((l) => l.id)).toEqual([
+      textId,
+      imgId,
+    ]);
+
+    // Naikkan textId ke atas imgId
+    useEditorStore.getState().moveLayerUp(textId);
+    expect(useEditorStore.getState().layers.front.map((l) => l.id)).toEqual([
+      imgId,
+      textId,
+    ]);
+
+    // Toggle visibility & lock
+    useEditorStore.getState().toggleLayerVisibility(imgId);
+    useEditorStore.getState().toggleLayerLock(imgId);
+    const imgLayer = useEditorStore
+      .getState()
+      .layers.front.find((l) => l.id === imgId);
+    expect(imgLayer?.visible).toBe(false);
+    expect(imgLayer?.locked).toBe(true);
+
+    // Undo mengembalikan lock
+    useEditorStore.getState().undo();
+    const imgAfterUndo = useEditorStore
+      .getState()
+      .layers.front.find((l) => l.id === imgId);
+    expect(imgAfterUndo?.locked).toBe(false);
+
+    // Redo menerapkan kembali lock
+    useEditorStore.getState().redo();
+    const imgAfterRedo = useEditorStore
+      .getState()
+      .layers.front.find((l) => l.id === imgId);
+    expect(imgAfterRedo?.locked).toBe(true);
+  });
 });

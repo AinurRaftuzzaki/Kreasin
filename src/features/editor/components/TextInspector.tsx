@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, Type } from "lucide-react";
+import { Image as ImageIcon, Trash2, Type } from "lucide-react";
 import {
   FONT_OPTIONS,
   TEXT_COLOR_PRESETS,
@@ -25,15 +25,78 @@ export function TextInspector() {
           Belum ada objek dipilih
         </p>
         <p className="mt-1 text-xs text-zinc-500">
-          Klik teks di canvas atau tekan tombol &ldquo;Tambah Teks&rdquo; untuk
-          mulai mendesain.
+          Klik objek di canvas, atau tambahkan teks / unggah gambar untuk mulai
+          mendesain.
         </p>
       </div>
     );
   }
 
-  if (selectedLayer.type !== "text") {
-    return null;
+  if (selectedLayer.type === "image") {
+    return (
+      <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5">
+        <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+          <div className="flex items-center gap-2">
+            <ImageIcon className="h-4 w-4 text-zinc-600" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-zinc-900">
+              Properti Gambar
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => deleteLayer(selectedLayer.id)}
+            aria-label="Hapus lapisan gambar"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Hapus
+          </button>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="editor-image-opacity"
+              className="text-xs font-medium text-zinc-700"
+            >
+              Opasitas
+            </label>
+            <span className="font-mono text-xs text-zinc-600">
+              {Math.round(selectedLayer.opacity * 100)}%
+            </span>
+          </div>
+          <input
+            id="editor-image-opacity"
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={selectedLayer.opacity}
+            onChange={(e) =>
+              updateLayer(selectedLayer.id, {
+                opacity: Number(e.target.value),
+              })
+            }
+            className="mt-2 w-full accent-zinc-900"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 border-t border-zinc-100 pt-3 text-xs text-zinc-500">
+          <div>
+            Posisi:{" "}
+            <span className="font-mono font-medium text-zinc-800">
+              {selectedLayer.x}, {selectedLayer.y}
+            </span>
+          </div>
+          <div>
+            Rotasi:{" "}
+            <span className="font-mono font-medium text-zinc-800">
+              {selectedLayer.rotation}°
+            </span>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const textLayer: TextLayer = selectedLayer;

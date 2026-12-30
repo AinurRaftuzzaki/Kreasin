@@ -1,10 +1,22 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
-import { Layer, Rect, Stage, Text, Transformer } from "react-konva";
+import {
+  Image as KonvaImage,
+  Layer,
+  Rect,
+  Stage,
+  Text,
+  Transformer,
+} from "react-konva";
 import { ProductSvgMockup } from "@/components/product/ProductSvgMockup";
-import { EDITOR_CANVAS_SIZE, type TextLayer } from "@/features/editor/types";
+import {
+  EDITOR_CANVAS_SIZE,
+  type DesignLayer,
+  type ImageLayer,
+  type TextLayer,
+} from "@/features/editor/types";
 import { useEditorStore } from "@/stores/editor-store";
 import type { PrintAreaBounds } from "@/types";
 
@@ -16,8 +28,8 @@ interface TextNodeProps {
   layer: TextLayer;
   isSelected: boolean;
   onSelect: () => void;
-  onRegisterRef: (id: string, node: Konva.Text | null) => void;
-  onChange: (patch: Partial<TextLayer>) => void;
+  onRegisterRef: (id: string, node: Konva.Node | null) => void;
+  onChange: (patch: Partial<DesignLayer>) => void;
 }
 
 function EditableTextNode({
@@ -66,6 +78,76 @@ function EditableTextNode({
   );
 }
 
+interface ImageNodeProps {
+  layer: ImageLayer;
+  onSelect: () => void;
+  onRegisterRef: (id: string, node: Konva.Node | null) => void;
+  onChange: (patch: Partial<DesignLayer>) => void;
+}
+
+function EditableImageNode({
+  layer,
+  onSelect,
+  onRegisterRef,
+  onChange,
+}: ImageNodeProps) {
+  const [imageEl, setImageEl] = useState<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const img = new window.Image();
+    if (!layer.src.startsWith("data:")) {
+      img.crossOrigin = "anonymous";
+    }
+    img.onload = () => {
+      if (active) setImageEl(img);
+    };
+    img.src = layer.src;
+    return () => {
+      active = false;
+    };
+  }, [layer.src]);
+
+  if (!imageEl) {
+    return null;
+  }
+
+  return (
+    <KonvaImage
+      ref={(node) => onRegisterRef(layer.id, node)}
+      image={imageEl}
+      x={layer.x}
+      y={layer.y}
+      width={layer.width}
+      height={layer.height}
+      rotation={layer.rotation}
+      scaleX={layer.scaleX}
+      scaleY={layer.scaleY}
+      opacity={layer.opacity}
+      visible={layer.visible}
+      draggable={!layer.locked}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDragEnd={(e) => {
+        onChange({
+          x: Math.round(e.target.x()),
+          y: Math.round(e.target.y()),
+        });
+      }}
+      onTransformEnd={(e) => {
+        const node = e.target;
+        onChange({
+          x: Math.round(node.x()),
+          y: Math.round(node.y()),
+          rotation: Math.round(node.rotation()),
+          scaleX: Number(node.scaleX().toFixed(2)),
+          scaleY: Number(node.scaleY().toFixed(2)),
+        });
+      }}
+    />
+  );
+}
+
 export function EditorCanvas({ printArea }: EditorCanvasProps) {
   const categorySlug = useEditorStore((s) => s.categorySlug);
   const colorHex = useEditorStore((s) => s.colorHex);
@@ -90,9 +172,11 @@ export function EditorCanvas({ printArea }: EditorCanvasProps) {
     const tr = transformerRef.current;
     if (!tr) return;
 
-    const selectedNode = selectedLayerId
-      ? nodeRefs.current.get(selectedLayerId)
-      : null;
+    const selectedLayer = layers.find((l) => l.id === selectedLayerId);
+    const selectedNode =
+      selectedLayer && selectedLayer.visible && !selectedLayer.locked
+        ? nodeRefs.current.get(selectedLayer.id)
+        : null;
 
     if (selectedNode) {
       tr.nodes([selectedNode]);
@@ -162,7 +246,15 @@ export function EditorCanvas({ printArea }: EditorCanvasProps) {
                   />
                 );
               }
-              return null;
+              return (
+                <EditableImageNode
+                  key={layer.id}
+                  layer={layer}
+                  onSelect={() => selectLayer(layer.id)}
+                  onRegisterRef={registerNodeRef}
+                  onChange={(patch) => updateLayer(layer.id, patch)}
+                />
+              );
             })}
 
             <Transformer
