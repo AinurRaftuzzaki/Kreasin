@@ -6,20 +6,23 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowRight,
-  Check,
+  CheckCircle2,
   Info,
   Loader2,
   ShoppingBag,
   Tag,
   Truck,
   X,
+  XCircle,
 } from "lucide-react";
 import { ProductSvgMockup } from "@/components/product/ProductSvgMockup";
+import type { CreateOrderResponse } from "@/features/orders/schemas";
 import { formatRupiah } from "@/lib/format";
 import { getCartSubtotal, useCartStore } from "@/stores/cart-store";
 import { calculateOrderSummary } from "../pricing";
 import { checkoutAddressSchema, type CheckoutAddressInput } from "../schemas";
 import { findCourierById, SIMULATED_COURIERS } from "../shipping";
+import { SimulatedPaymentModal } from "./SimulatedPaymentModal";
 
 interface AppliedVoucher {
   id: string;
@@ -37,7 +40,14 @@ export function CheckoutView() {
   );
   const [voucherError, setVoucherError] = useState<string | null>(null);
   const [isCheckingVoucher, setIsCheckingVoucher] = useState(false);
-  const [validatedSummary, setValidatedSummary] = useState<string | null>(null);
+  const [pendingAddress, setPendingAddress] =
+    useState<CheckoutAddressInput | null>(null);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderResult, setOrderResult] = useState<CreateOrderResponse | null>(
+    null
+  );
 
   const {
     register,
@@ -65,6 +75,45 @@ export function CheckoutView() {
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="h-96 animate-pulse rounded-2xl bg-zinc-200 lg:col-span-7" />
         <div className="h-80 animate-pulse rounded-2xl bg-zinc-200 lg:col-span-5" />
+      </div>
+    );
+  }
+
+  if (orderResult && orderResult.paymentStatus === "paid") {
+    return (
+      <div className="mx-auto max-w-xl rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+          <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+        </div>
+        <h2 className="mt-4 text-2xl font-bold text-zinc-900">
+          Pembayaran Simulasi Berhasil
+        </h2>
+        <p className="mt-2 text-sm text-zinc-600">
+          Pesanan{" "}
+          <span className="font-mono font-semibold text-zinc-900">
+            {orderResult.orderNumber}
+          </span>{" "}
+          sedang diproses. Total terverifikasi server:{" "}
+          <strong className="text-zinc-900">
+            {formatRupiah(orderResult.totalAmount)}
+          </strong>
+          .
+        </p>
+
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/pesanan"
+            className="rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
+          >
+            Lihat Riwayat Pesanan
+          </Link>
+          <Link
+            href="/katalog"
+            className="rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+          >
+            Lanjut Belanja
+          </Link>
+        </div>
       </div>
     );
   }
@@ -138,9 +187,57 @@ export function CheckoutView() {
   };
 
   const onSubmit = (data: CheckoutAddressInput) => {
-    setValidatedSummary(
-      `Data pengiriman untuk ${data.shippingName} (${selectedCourier.code} ${selectedCourier.service}) siap diproses — total ${formatRupiah(summary.totalAmount)}. Pembayaran simulasi server aktif di Fase 12.`
-    );
+    setOrderError(null);
+    setOrderResult(null);
+    setPendingAddress(data);
+    setIsPaymentModalOpen(true);
+  };
+
+  const handleSimulatedPayment = async (outcome: "success" | "failed") => {
+    if (!pendingAddress) return;
+    setIsSubmittingOrder(true);
+    setOrderError(null);
+
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...pendingAddress,
+          voucherCode: appliedVoucher?.code ?? null,
+          paymentOutcome: outcome,
+          items: items.map((item) => ({
+            variantId: item.variantId,
+            designId: item.designId ?? null,
+            quantity: item.quantity,
+            frontRenderUrl: item.designPreviewUrl ?? null,
+          })),
+        }),
+      });
+
+      const data = (await res.json()) as {
+        order?: CreateOrderResponse;
+        error?: string;
+      };
+
+      if (!res.ok || !data.order) {
+        setOrderError(data.error ?? "Gagal memproses pesanan.");
+        setIsPaymentModalOpen(false);
+        return;
+      }
+
+      setOrderResult(data.order);
+      setIsPaymentModalOpen(false);
+
+      if (data.order.paymentStatus === "paid") {
+        useCartStore.getState().clearCart();
+      }
+    } catch {
+      setOrderError("Terjadi kesalahan jaringan saat memproses pesanan.");
+      setIsPaymentModalOpen(false);
+    } finally {
+      setIsSubmittingOrder(false);
+    }
   };
 
   return (
@@ -469,17 +566,42 @@ export function CheckoutView() {
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          {validatedSummary ? (
+          {orderError ? (
             <div
-              role="status"
-              className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+              role="alert"
+              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700"
             >
-              <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{validatedSummary}</span>
+              {orderError}
+            </div>
+          ) : null}
+
+          {orderResult && orderResult.paymentStatus === "failed" ? (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+            >
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">
+                  Pembayaran Simulasi Gagal ({orderResult.orderNumber})
+                </p>
+                <p className="mt-0.5">
+                  Stok belum dikurangi dan keranjangmu tetap aman. Klik tombol
+                  di atas untuk mencoba simulasi pembayaran kembali.
+                </p>
+              </div>
             </div>
           ) : null}
         </div>
       </aside>
+
+      <SimulatedPaymentModal
+        open={isPaymentModalOpen}
+        totalAmount={summary.totalAmount}
+        isSubmitting={isSubmittingOrder}
+        onClose={() => setIsPaymentModalOpen(false)}
+        onSelectOutcome={handleSimulatedPayment}
+      />
     </form>
   );
 }
