@@ -10,12 +10,15 @@ import {
   Download,
   Eye,
   ImagePlus,
+  Loader2,
   Redo2,
+  Save,
   ShoppingBag,
   Type,
   Undo2,
 } from "lucide-react";
 import type { CatalogProduct } from "@/features/catalog/types";
+import type { DesignDocumentLayers } from "@/features/editor/types";
 import {
   buildExportFilename,
   downloadDataUrl,
@@ -46,11 +49,17 @@ const EditorCanvas = dynamic(
 interface EditorWorkspaceProps {
   product: CatalogProduct;
   initialVariantId?: string;
+  initialDesign?: {
+    id: string;
+    title: string;
+    layers: DesignDocumentLayers;
+  };
 }
 
 export function EditorWorkspace({
   product,
   initialVariantId,
+  initialDesign,
 }: EditorWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -60,7 +69,13 @@ export function EditorWorkspace({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
+  const designId = useEditorStore((s) => s.designId);
+  const designTitle = useEditorStore((s) => s.designTitle);
+  const setDesignMeta = useEditorStore((s) => s.setDesignMeta);
   const activeSide = useEditorStore((s) => s.activeSide);
   const variantId = useEditorStore((s) => s.variantId);
   const colorName = useEditorStore((s) => s.colorName);
@@ -84,6 +99,8 @@ export function EditorWorkspace({
   useEffect(() => {
     if (!initialVariant) return;
     initEditor({
+      designId: initialDesign?.id ?? null,
+      designTitle: initialDesign?.title ?? `Desain ${product.name}`,
       productId: product.id,
       productSlug: product.slug,
       productName: product.name,
@@ -91,8 +108,9 @@ export function EditorWorkspace({
       variantId: initialVariant.id,
       colorName: initialVariant.color_name,
       colorHex: initialVariant.color_hex,
+      layers: initialDesign?.layers,
     });
-  }, [initEditor, product, initialVariant]);
+  }, [initEditor, product, initialVariant, initialDesign]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -171,6 +189,55 @@ export function EditorWorkspace({
     );
   };
 
+  const handleSaveDesign = async () => {
+    setSaveError(null);
+    setSaveNotice(null);
+    setIsSaving(true);
+
+    try {
+      const previewDataUrl = await renderCompositePng();
+      const layers = useEditorStore.getState().layers;
+
+      const res = await fetch("/api/designs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(designId ? { id: designId } : {}),
+          productId: product.id,
+          variantId: activeVariant?.id ?? null,
+          title: designTitle.trim() || `Desain ${product.name}`,
+          layers,
+          ...(activeSide === "front" && previewDataUrl
+            ? { frontPreviewDataUrl: previewDataUrl }
+            : {}),
+          ...(activeSide === "back" && previewDataUrl
+            ? { backPreviewDataUrl: previewDataUrl }
+            : {}),
+        }),
+      });
+
+      const data = (await res.json()) as {
+        design?: { id: string; title: string };
+        error?: string;
+      };
+
+      if (!res.ok || !data.design) {
+        setSaveError(data.error ?? "Gagal menyimpan desain.");
+        return;
+      }
+
+      setDesignMeta({
+        designId: data.design.id,
+        designTitle: data.design.title,
+      });
+      setSaveNotice(`Desain "${data.design.title}" berhasil disimpan ke akun.`);
+    } catch {
+      setSaveError("Terjadi kesalahan saat menyimpan desain.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleAddCustomToCart = async () => {
     if (!activeVariant || activeVariant.stock <= 0) return;
     const dataUrl = await renderCompositePng();
@@ -217,11 +284,15 @@ export function EditorWorkspace({
             Produk
           </Link>
           <div>
-            <h1 className="text-sm font-bold text-zinc-900 sm:text-base">
-              Editor: {product.name}
-            </h1>
-            <p className="text-xs text-zinc-500">
-              Varian {colorName || "-"} · Ukuran {activeVariant?.size ?? "-"}
+            <input
+              type="text"
+              aria-label="Judul desain"
+              value={designTitle}
+              onChange={(e) => setDesignMeta({ designTitle: e.target.value })}
+              className="w-44 rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-bold text-zinc-900 hover:border-zinc-200 focus:border-zinc-900 focus:bg-white focus:outline-none sm:w-56 sm:text-base"
+            />
+            <p className="px-1.5 text-xs text-zinc-500">
+              {product.name} · {colorName || "-"} · {activeVariant?.size ?? "-"}
             </p>
           </div>
         </div>
@@ -325,6 +396,20 @@ export function EditorWorkspace({
 
           <button
             type="button"
+            disabled={isSaving}
+            onClick={handleSaveDesign}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {isSaving ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Save className="h-4 w-4" aria-hidden="true" />
+            )}
+            Simpan
+          </button>
+
+          <button
+            type="button"
             disabled={!activeVariant || activeVariant.stock <= 0}
             onClick={handleAddCustomToCart}
             className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
@@ -335,12 +420,30 @@ export function EditorWorkspace({
         </div>
       </div>
 
-      {uploadError ? (
+      {uploadError || saveError ? (
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
         >
-          {uploadError}
+          {uploadError ?? saveError}
+        </div>
+      ) : null}
+
+      {saveNotice ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800"
+        >
+          <span className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {saveNotice}
+          </span>
+          <Link
+            href="/desain-saya"
+            className="font-semibold underline underline-offset-2 hover:text-emerald-950"
+          >
+            Lihat Desain Saya
+          </Link>
         </div>
       ) : null}
 

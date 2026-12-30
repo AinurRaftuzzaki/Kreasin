@@ -11,6 +11,8 @@ import {
 const MAX_HISTORY = 40;
 
 interface EditorInitPayload {
+  designId?: string | null;
+  designTitle?: string;
   productId: string;
   productSlug: string;
   productName: string;
@@ -29,6 +31,8 @@ interface AddImagePayload {
 }
 
 interface EditorState {
+  designId: string | null;
+  designTitle: string;
   productId: string;
   productSlug: string;
   productName: string;
@@ -43,6 +47,10 @@ interface EditorState {
   future: DesignDocumentLayers[];
 
   initEditor: (payload: EditorInitPayload) => void;
+  setDesignMeta: (meta: {
+    designId?: string | null;
+    designTitle?: string;
+  }) => void;
   setVariant: (variant: {
     variantId: string;
     colorName: string;
@@ -87,6 +95,8 @@ function pushPast(
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
+  designId: null,
+  designTitle: "Desain Kustom",
   productId: "",
   productSlug: "",
   productName: "",
@@ -102,6 +112,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   initEditor: (payload) =>
     set({
+      designId: payload.designId ?? null,
+      designTitle: payload.designTitle ?? `Desain ${payload.productName}`,
       productId: payload.productId,
       productSlug: payload.productSlug,
       productName: payload.productName,
@@ -115,6 +127,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       past: [],
       future: [],
     }),
+
+  setDesignMeta: (meta) =>
+    set((state) => ({
+      designId: meta.designId !== undefined ? meta.designId : state.designId,
+      designTitle:
+        meta.designTitle !== undefined ? meta.designTitle : state.designTitle,
+    })),
 
   setVariant: (variant) =>
     set({

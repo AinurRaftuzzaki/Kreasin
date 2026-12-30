@@ -24,6 +24,14 @@ export async function Navbar() {
           >
             Katalog
           </Link>
+          {session ? (
+            <Link
+              href="/desain-saya"
+              className="text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
+            >
+              Desain Saya
+            </Link>
+          ) : null}
         </div>
 
         <nav aria-label="Navigasi utama" className="flex items-center gap-4">
