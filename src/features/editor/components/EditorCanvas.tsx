@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type Konva from "konva";
 import {
   Image as KonvaImage,
@@ -22,6 +22,8 @@ import type { PrintAreaBounds } from "@/types";
 
 interface EditorCanvasProps {
   printArea: PrintAreaBounds;
+  stageRef?: RefObject<Konva.Stage | null>;
+  mockupContainerRef?: RefObject<HTMLDivElement | null>;
 }
 
 interface TextNodeProps {
@@ -148,7 +150,11 @@ function EditableImageNode({
   );
 }
 
-export function EditorCanvas({ printArea }: EditorCanvasProps) {
+export function EditorCanvas({
+  printArea,
+  stageRef,
+  mockupContainerRef,
+}: EditorCanvasProps) {
   const categorySlug = useEditorStore((s) => s.categorySlug);
   const colorHex = useEditorStore((s) => s.colorHex);
   const activeSide = useEditorStore((s) => s.activeSide);
@@ -194,7 +200,10 @@ export function EditorCanvas({ printArea }: EditorCanvasProps) {
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[500px] overflow-hidden rounded-3xl border border-zinc-200 bg-zinc-100 shadow-inner">
       {/* Latar Mockup Produk */}
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+      <div
+        ref={mockupContainerRef}
+        className="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
+      >
         <ProductSvgMockup
           categorySlug={categorySlug}
           colorHex={colorHex}
@@ -206,6 +215,7 @@ export function EditorCanvas({ printArea }: EditorCanvasProps) {
       {/* Canvas Konva */}
       <div className="relative z-10 h-full w-full">
         <Stage
+          ref={stageRef}
           width={EDITOR_CANVAS_SIZE}
           height={EDITOR_CANVAS_SIZE}
           className="h-full w-full [&_canvas]:!h-full [&_canvas]:!w-full [&>div]:!h-full [&>div]:!w-full"
@@ -223,6 +233,7 @@ export function EditorCanvas({ printArea }: EditorCanvasProps) {
           <Layer>
             {/* Panduan Area Cetak */}
             <Rect
+              name="print-area-guide"
               x={guideX}
               y={guideY}
               width={guideW}
