@@ -25,12 +25,20 @@ export async function Navbar() {
             Katalog
           </Link>
           {session ? (
-            <Link
-              href="/desain-saya"
-              className="text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
-            >
-              Desain Saya
-            </Link>
+            <>
+              <Link
+                href="/desain-saya"
+                className="text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
+              >
+                Desain Saya
+              </Link>
+              <Link
+                href="/pesanan"
+                className="text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
+              >
+                Pesanan
+              </Link>
+            </>
           ) : null}
         </div>
 
